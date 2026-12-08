@@ -4130,7 +4130,7 @@ else await fetchOutletReportsByDate(outletEntryDate);
          {((user.outlets && user.outlets.length > 0) || canAssign) && (
   <div data-sb="outlet_reports" onClick={() => { fireBrownieTransition(); setActiveTab("outlet_reports"); setSidebarOpen(false); }} className={`flex items-center gap-3 px-3 py-2.5 text-sm font-medium cursor-pointer transition-colors ${activeTab === "outlet_reports" ? "text-text bg-surface-2 border-l-2 border-accent" : "text-text-muted hover:text-text"}`}>
     <span>🏪</span> Outlets
-  {Object.keys(outletReports).length < (user.outlets?.length || 0) && <span className="ml-auto w-2 h-2 bg-accent rounded-full"></span>}
+  {Object.keys(outletReports).length < ((user.outlets || []).filter((o: string) => o !== "ra_puram").length) && <span className="ml-auto w-2 h-2 bg-accent rounded-full"></span>}
   </div>
 )}
           {canAssign && (
@@ -6590,7 +6590,7 @@ else await fetchOutletReportsByDate(outletEntryDate);
 
     {/* Outlet selector tabs */}
     <div className="flex gap-2 flex-wrap mb-6">
-     {(canAssign ? OUTLETS : (user.outlets || [])).map(o => {
+        {(canAssign ? OUTLETS : (user.outlets || [])).filter((o: string) => o !== "ra_puram").map(o => {
         const submitted = !!outletReports[o];
         return (
          <button key={o} onClick={() => { setActiveOutlet(o); const lastRatings = lastOutletRatings[o]; setOutletReportData({ target: String(dailyTargetFor(o, new Date().toISOString().slice(0, 7))), bh_google_rating: lastRatings ? String(lastRatings.bh_google_rating || "") : "", bh_swiggy_rating: lastRatings ? String(lastRatings.bh_swiggy_rating || "") : "", bh_zomato_rating: lastRatings ? String(lastRatings.bh_zomato_rating || "") : "", cbh_google_rating: lastRatings ? String(lastRatings.cbh_google_rating || "") : "", cbh_swiggy_rating: lastRatings ? String(lastRatings.cbh_swiggy_rating || "") : "", cbh_zomato_rating: lastRatings ? String(lastRatings.cbh_zomato_rating || "") : "", icbh_google_rating: lastRatings ? String(lastRatings.icbh_google_rating || "") : "", icbh_swiggy_rating: lastRatings ? String(lastRatings.icbh_swiggy_rating || "") : "", icbh_zomato_rating: lastRatings ? String(lastRatings.icbh_zomato_rating || "") : "" }); }}
