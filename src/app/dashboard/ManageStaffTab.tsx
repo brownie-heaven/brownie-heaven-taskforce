@@ -87,12 +87,12 @@ export default function ManageStaffTab() {
   };
 
   const setActive = async (r: Row, active: boolean) => {
-    if (!active && !confirm(`Remove ${r.name}?\n\nThey won't be able to log in and will disappear from the app. Their old reports stay, and you can bring them back any time.`)) return;
+    if (!active && !confirm(`Remove ${r.name}?\n\nThey won't be able to log in and will disappear from the app. Their old reports stay. This can't be undone from here.`)) return;
     setBusy(true);
     const { error } = await supabase.from("staff").update({ active }).eq("id", r.id);
     setBusy(false);
     if (error) { setMsg({ ok: false, text: "Failed: " + error.message }); return; }
-    setMsg({ ok: true, text: active ? `${r.name} is back and can log in again.` : `${r.name} removed.` });
+    setMsg({ ok: true, text: `${r.name} removed.` });
     load();
   };
 
@@ -192,9 +192,6 @@ export default function ManageStaffTab() {
                   <p className="font-semibold text-sm text-zinc-500">{r.name}</p>
                   <p className="text-[10px] font-mono text-zinc-700 uppercase tracking-widest">{r.role} · removed · old reports kept</p>
                 </div>
-                <button disabled={busy} onClick={() => setActive(r, true)} className={`${btnCls} border-zinc-800 text-zinc-500 hover:border-green-500 hover:text-green-400`}>
-                  Bring back
-                </button>
               </div>
             ))}
           </div>}
