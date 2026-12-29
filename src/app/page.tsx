@@ -8,18 +8,12 @@ const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
 );
 
-const STAFF = [
-  { id: "nishant", name: "Nishant Vijayakumar", role: "Owner" },
-  { id: "arun", name: "Arun Kumar", role: "Manager" },
-  { id: "nilani", name: "Nilani Nallamuthu", role: "HR" },
-  { id: "gowtham", name: "Gowtham", role: "Purchase Manager" },
-  { id: "vishnu", name: "Vishnu", role: "Asst. Ops Manager" },
-  { id: "ahila", name: "Ahila", role: "Custom Cakes & Asst Ops" },
-  { id: "stephen", name: "Stephen", role: "Outlet Manager" },
-  { id: "niranjana", name: "Niranjana", role: "Founder's Office" },
-  { id: "rafiq", name: "Rafiq", role: "Head Chef" },
-  { id: "ajay", name: "Ajay", role: "Financial Analyst" },
-];
+type StaffOption = { id: string; name: string; role: string };
+
+// Login list comes from the Supabase `staff` table (only active people), so
+// adding or deactivating someone in Manage Staff needs no code change.
+// This order keeps the familiar names at the top; anyone new goes at the end.
+const PREFERRED_ORDER = ["nishant", "arun", "gowtham", "vishnu", "ahila", "stephen", "niranjana", "rafiq"];
 
 export default function LoginPage() {
   const [selectedUser, setSelectedUser] = useState("nishant");
@@ -27,6 +21,8 @@ export default function LoginPage() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [checkingSession, setCheckingSession] = useState(true);
+  const [staffList, setStaffList] = useState<StaffOption[]>([]);
+  const [listError, setListError] = useState("");
   const router = useRouter();
 
   // This is the fix for "asks for login every single time" — opening the app
@@ -49,10 +45,25 @@ export default function LoginPage() {
         localStorage.removeItem("currentUser");
       }
     }
-    const lastUser = localStorage.getItem("tf_last_user");
-    if (lastUser && STAFF.some((s) => s.id === lastUser)) setSelectedUser(lastUser);
     setCheckingSession(false);
   }, [router]);
+
+  // Load everyone who is allowed to log in.
+  useEffect(() => {
+    (async () => {
+      const { data, error: listErr } = await supabase
+        .from("staff")
+        .select("id, name, role")
+        .eq("active", true);
+      if (listErr || !data) { setListError("Couldn't load the staff list. Please refresh."); return; }
+      const rank = (id: string) => { const i = PREFERRED_ORDER.indexOf(id); return i === -1 ? 999 : i; };
+      const sorted = [...data].sort((a, b) => rank(a.id) - rank(b.id) || a.name.localeCompare(b.name));
+      setStaffList(sorted);
+      const lastUser = localStorage.getItem("tf_last_user");
+      if (lastUser && sorted.some((s) => s.id === lastUser)) setSelectedUser(lastUser);
+      else if (sorted.length && !sorted.some((s) => s.id === "nishant")) setSelectedUser(sorted[0].id);
+    })();
+  }, []);
 
   const handleLogin = async () => {
     setError("");
@@ -62,6 +73,7 @@ export default function LoginPage() {
       .select("*")
       .eq("id", selectedUser)
       .eq("pin", pin)
+      .eq("active", true)
       .maybeSingle();
     setLoading(false);
     if (dbError) { setError("Login is temporarily unavailable. Please try again in a moment."); return; }
@@ -100,13 +112,14 @@ router.push("/dashboard");
           <div>
             <label className="block text-[11px] font-mono text-zinc-500 uppercase tracking-widest mb-2">Select User</label>
             <select value={selectedUser} onChange={(e) => setSelectedUser(e.target.value)} className="w-full bg-black border border-zinc-800 text-white px-4 py-3.5 focus:outline-none focus:border-yellow-400 transition-colors font-mono text-sm">
-              {STAFF.map((s) => <option key={s.id} value={s.id}>{s.name} — {s.role}</option>)}
+              {staffList.map((s) => <option key={s.id} value={s.id}>{s.name} — {s.role}</option>)}
             </select>
           </div>
           <div>
             <label className="block text-[11px] font-mono text-zinc-500 uppercase tracking-widest mb-2">PIN</label>
             <input type="password" value={pin} onChange={(e) => setPin(e.target.value)} onKeyDown={(e) => e.key === "Enter" && handleLogin()} placeholder="Enter your PIN" className="w-full bg-black border border-zinc-800 text-white px-4 py-3.5 focus:outline-none focus:border-yellow-400 transition-colors" />
           </div>
+          {listError && <p className="text-red-500 font-mono text-xs uppercase">{listError}</p>}
           {error && <p className="text-red-500 font-mono text-xs uppercase">{error}</p>}
           <button onClick={handleLogin} disabled={loading} className="w-full bg-yellow-400 text-black font-bold tracking-widest text-sm py-4 hover:opacity-90 transition-opacity uppercase mt-2 disabled:opacity-50">
             {loading ? "Checking..." : "Enter System →"}
