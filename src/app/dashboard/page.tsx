@@ -14,6 +14,7 @@ import MyOutletsDashboard from "./MyOutletsDashboard";
 import TeamDashboards from "./TeamDashboards";
 import MessagesTab from "./MessagesTab";
 import ActiveStatusTab from "./ActiveStatusTab";
+import ManageStaffTab from "./ManageStaffTab";
 import HelpTab from "./HelpTab";
 import ThemePicker from "@/components/ThemePicker";
 import BrownieLoader from "@/components/BrownieLoader";
@@ -73,7 +74,7 @@ const SB_ITEMS: [string, string][] = [
   ["auto_reviews", "⭐ Auto Reviews"], ["leaderboard", "🏆 Leaderboard"], ["orders_race", "⚔️ Orders Race"],
   ["analytics", "◬ Analytics"], ["item_perf", "📈 Item Performance"], ["admin_dq", "🛡 Admin & Data Quality"],
   ["all_reports", "📋 Reports"], ["outlet_reports", "🏪 Outlets"], ["history", "📅 History"],
-  ["team_dashboards", "👥 Team Dashboards"], ["active_status", "🟢 Active Status"], ["messages", "💬 Messages"],
+  ["team_dashboards", "👥 Team Dashboards"], ["active_status", "🟢 Active Status"], ["manage_staff", "🔑 Manage Staff"], ["messages", "💬 Messages"],
   ["net_realisation", "🧾 Net Realisation"], ["cash_flow", "📉 Profit Forecast"], ["sales_forecast", "📈 Sales Forecast"],
   ["attendance", "👥 People & Labour"], ["production", "🏭 Production"], ["ops_audits", "🔍 Operations & Audits"],
   ["fines", "⚖️ Fines"], ["niranjana_report", "📝 Niranjana's Report"], ["help", "🛟 Help"],
@@ -483,7 +484,7 @@ export default function DashboardPage() {
   const [reports, setReports] = useState<Report[]>([]);
   const [loading, setLoading] = useState(true);
   const [showModal, setShowModal] = useState(false);
-  const [activeTab, setActiveTab] = useState<"tasks" | "my_report" | "all_reports" | "analytics" | "outlet_reports" | "owner_outlets" | "history" | "attendance" | "sales_target" | "payout" | "reconciliation" | "competition" | "item_perf" | "ceo_report" | "fines" | "niranjana_report" | "pnl" | "contribution_margins" | "net_realisation" | "cash_flow" | "sales_forecast" | "cheques" | "auto_reviews" | "purchase_vendors" | "team_dashboards" | "notify" | "messages" | "active_status" | "help" | "production" | "ops_audits" | "outlet_targets" | "admin_dq">("tasks");
+  const [activeTab, setActiveTab] = useState<"manage_staff" | "tasks" | "my_report" | "all_reports" | "analytics" | "outlet_reports" | "owner_outlets" | "history" | "attendance" | "sales_target" | "payout" | "reconciliation" | "competition" | "item_perf" | "ceo_report" | "fines" | "niranjana_report" | "pnl" | "contribution_margins" | "net_realisation" | "cash_flow" | "sales_forecast" | "cheques" | "auto_reviews" | "purchase_vendors" | "team_dashboards" | "notify" | "messages" | "active_status" | "help" | "production" | "ops_audits" | "outlet_targets" | "admin_dq">("tasks");
   // Brownie mode's tab-switch loader — bumping this tick is what tells
   // BrownieLoader to play its whole->broken animation + crack sound. Only
   // does anything when the viewer has Brownie mode turned on (personal,
@@ -4196,6 +4197,11 @@ else await fetchOutletReportsByDate(outletEntryDate);
               <span>🟢</span> Active Status
             </div>
           )}
+          {(isOwner || isFO) && (
+            <div data-sb="manage_staff" onClick={() => { fireBrownieTransition(); setActiveTab("manage_staff"); setSidebarOpen(false); }} className={`flex items-center gap-3 px-3 py-2.5 text-sm font-medium cursor-pointer transition-colors ${activeTab === "manage_staff" ? "text-text bg-surface-2 border-l-2 border-accent" : "text-text-muted hover:text-text"}`}>
+              <span>🔑</span> Manage Staff
+            </div>
+          )}
           {isOwner && (
             <div data-sb="messages" onClick={() => { fireBrownieTransition(); setActiveTab("messages"); setSidebarOpen(false); }} className={`flex items-center gap-3 px-3 py-2.5 text-sm font-medium cursor-pointer transition-colors ${activeTab === "messages" ? "text-text bg-surface-2 border-l-2 border-accent" : "text-text-muted hover:text-text"}`}>
               <span>💬</span> Messages
@@ -6951,6 +6957,7 @@ else await fetchOutletReportsByDate(outletEntryDate);
           {activeTab === "team_dashboards" && isOwner && (
           <TeamDashboards staffList={ALL_STAFF.filter((s) => ["vishnu", "ahila", "arun", "nilani"].includes(s.id))} />
         )}
+        {activeTab === "manage_staff" && (isOwner || isFO) && <ManageStaffTab />}
         {activeTab === "active_status" && (isOwner || isFO) && (
           <ActiveStatusTab staffList={ALL_STAFF.filter((s) => s.id !== "nishant")} />
         )}
