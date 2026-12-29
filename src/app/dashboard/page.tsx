@@ -380,6 +380,34 @@ const REPORT_FIELDS: Record<string, { label: string; key: string; type?: string 
   ],
 };
 
+// ── Live staff list (Manage Staff) ──────────────────────────────────────────
+// Logins live in the Supabase `staff` table. On load we drop anyone switched
+// off (their old reports/tasks keep their name via FORMER_STAFF) and add anyone
+// new. A replacement gets the same report form + deadline as the role's
+// previous holder (e.g. a new HR person gets Nilani's HR form).
+const _ORIG_STAFF: Staff[] = ALL_STAFF.map((s) => ({ ...s })) as Staff[];
+const ROLE_SOURCE: Record<string, string> = { Auditor: "bharani" };
+_ORIG_STAFF.forEach((s) => { if (!ROLE_SOURCE[s.role]) ROLE_SOURCE[s.role] = s.id; });
+const fieldsFor = (id: string, role?: string | null) =>
+  REPORT_FIELDS[id] || (role && ROLE_SOURCE[role] ? REPORT_FIELDS[ROLE_SOURCE[role]] || [] : []);
+const deadlineFor = (role: string): string | null => {
+  const src = _ORIG_STAFF.find((s) => s.role === role);
+  return src ? src.report_time : role === "Auditor" ? "22:00" : null;
+};
+const STAFF_ROLE_BY_ID: Record<string, string> = {};
+type StaffRow = { id: string; name: string; role: string; active: boolean };
+const syncStaffFromDb = (rows: StaffRow[]) => {
+  rows.forEach((r) => { STAFF_ROLE_BY_ID[r.id] = r.role; if (!r.active) FORMER_STAFF[r.id] = r.name; });
+  const list = ALL_STAFF as Staff[];
+  for (let i = list.length - 1; i >= 0; i--) {
+    const row = rows.find((r) => r.id === list[i].id);
+    if (row && !row.active) list.splice(i, 1);
+  }
+  rows.forEach((r) => {
+    if (r.active && !list.some((s) => s.id === r.id)) list.push({ id: r.id, name: r.name, role: r.role, report_time: deadlineFor(r.role), outlets: [] });
+  });
+};
+
 function parseMoney(raw: string): number | null {
   const s = (raw || "").replace(/\*/g, "").replace(/₹/g, "").replace(/,/g, "").trim();
   if (!s || /negligible/i.test(s) || /^[-—\s]+$/.test(s)) return null;
@@ -2974,6 +3002,7 @@ export default function DashboardPage() {
   const [historyReports, setHistoryReports] = useState<Report[]>([]);
   const [historyOutletReports, setHistoryOutletReports] = useState<OutletReport[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
+  const [, setStaffSyncTick] = useState(0);
 
   useEffect(() => {
     const stored = localStorage.getItem("currentUser");
@@ -2985,7 +3014,19 @@ export default function DashboardPage() {
     } catch { localStorage.removeItem("currentUser"); router.push("/"); return; }
     const _fresh = ALL_STAFF.find(s => s.id === parsed.id);
     if (_fresh) parsed = { ...parsed, outlets: (_fresh as any).outlets, role: _fresh.role };
+    else parsed = { ...parsed, outlets: parsed.outlets || [], report_time: parsed.report_time ?? deadlineFor(parsed.role) };
+    delete parsed.pin;
+    localStorage.setItem("currentUser", JSON.stringify(parsed));
     setUser(parsed);
+    // Live staff list: log out anyone switched off, drop leavers, add new joiners.
+    (async () => {
+      const { data: rows } = await supabase.from("staff").select("id, name, role, active");
+      if (!rows) return;
+      const me = rows.find((r: StaffRow) => r.id === parsed.id);
+      if (me && me.active === false) { localStorage.removeItem("currentUser"); router.push("/"); return; }
+      syncStaffFromDb(rows as StaffRow[]);
+      setStaffSyncTick((t) => t + 1);
+    })();
     fetchDayOff(parsed.id);
     fetchTasks(parsed);
     fetchReports(parsed);
@@ -3190,7 +3231,7 @@ const fetchOutletReports = async (u: Staff) => {
   };
  const submitReport = async () => {
     if (!user) return;
-    const _fields = REPORT_FIELDS[user.id] || [];
+    const _fields = fieldsFor(user.id, user.role);
     const _missing = _fields.filter((f) => {
       if (user.id === "arun" && (f.key === "achievement" || f.key === "target")) return false;
       return !reportData[f.key] || !String(reportData[f.key]).trim();
@@ -3290,7 +3331,10 @@ const runTargetCheck = async (u: Staff) => {
   };
 
   const fetchAttendance = async (u: Staff, date: string) => {
-    const { data } = await supabase.from("attendance").select("*").eq("staff_id", u.id).eq("attendance_date", date).maybeSingle();
+    // "__hr__" = Owner view: read the day's count whoever in HR filed it.
+    let q = supabase.from("attendance").select("*").eq("attendance_date", date);
+    if (u.id !== "__hr__") q = q.eq("staff_id", u.id);
+    const { data } = await q.limit(1).maybeSingle();
     setTodayAttendance(data || null);
     if (!data) setAttendanceData({ present: "", absent: "", late: "", absent_names: "", late_names: "", overtime_hours: "" });
   };
@@ -3300,7 +3344,9 @@ const runTargetCheck = async (u: Staff) => {
   // not per-employee — matches the grain the rest of this form already uses.
   const fetchAttendanceWeekOvertime = async (u: Staff) => {
     const since = new Date(); since.setDate(since.getDate() - 6);
-    const { data } = await supabase.from("attendance").select("overtime_hours").eq("staff_id", u.id).gte("attendance_date", since.toISOString().slice(0, 10));
+    let q = supabase.from("attendance").select("overtime_hours").gte("attendance_date", since.toISOString().slice(0, 10));
+    if (u.id !== "__hr__") q = q.eq("staff_id", u.id);
+    const { data } = await q;
     setAttendanceWeekOvertime((data || []).reduce((s: number, r: any) => s + (Number(r.overtime_hours) || 0), 0));
   };
 
@@ -3942,7 +3988,7 @@ else await fetchOutletReportsByDate(outletEntryDate);
   const kDayTotal = kRows.reduce((sm, r) => sm + (Number(r.qty) || 0), 0);
   const kMax = Math.max(1, ...kByChef.map((c) => c.total));
   const kAvg = kByChef.length ? Math.round(kDayTotal / kByChef.length) : 0;
-  const reportFields = user ? REPORT_FIELDS[user.id] || [] : [];
+  const reportFields = user ? fieldsFor(user.id, user.role) : [];
   const reportInput = (f: { label: string; key: string }) => {
     if (user && user.id === "arun" && f.key === "achievement") {
       const ts = parseFloat(reportData.total_sales || "0");
@@ -4198,7 +4244,7 @@ else await fetchOutletReportsByDate(outletEntryDate);
             </div>
           )}
           {(user.role === "HR" || user?.role === "Owner") && (
-                <div data-sb="attendance" onClick={() => { fireBrownieTransition(); setActiveTab("attendance"); setSidebarOpen(false); const staffRef = (user?.role === "Owner" ? { id: "nilani" } : user) as Staff; fetchAttendance(staffRef, attendanceDate); fetchAttendanceWeekOvertime(staffRef); }} className={`flex items-center gap-3 px-3 py-2.5 text-sm font-medium cursor-pointer transition-colors ${activeTab === "attendance" ? "text-text bg-surface-2 border-l-2 border-accent" : "text-text-muted hover:text-text"}`}>
+                <div data-sb="attendance" onClick={() => { fireBrownieTransition(); setActiveTab("attendance"); setSidebarOpen(false); const staffRef = (user?.role === "Owner" ? { id: "__hr__" } : user) as Staff; fetchAttendance(staffRef, attendanceDate); fetchAttendanceWeekOvertime(staffRef); }} className={`flex items-center gap-3 px-3 py-2.5 text-sm font-medium cursor-pointer transition-colors ${activeTab === "attendance" ? "text-text bg-surface-2 border-l-2 border-accent" : "text-text-muted hover:text-text"}`}>
               <span>👥</span> People &amp; Labour
             </div>
           )}
@@ -5948,7 +5994,7 @@ else await fetchOutletReportsByDate(outletEntryDate);
             <div className="flex justify-between items-start mb-6 pb-5 border-b border-zinc-800">
               <div>
                 <h2 className="text-2xl md:text-3xl font-black tracking-tight">People &amp; Labour</h2>
-                <p className="text-[11px] font-mono text-zinc-500 uppercase tracking-widest mt-1">{user?.role === "Owner" ? "Filed by Nilani · staff count & overtime" : "Today's staff count & overtime"}</p>
+                <p className="text-[11px] font-mono text-zinc-500 uppercase tracking-widest mt-1">{user?.role === "Owner" ? "Filed by HR · staff count & overtime" : "Today's staff count & overtime"}</p>
               </div>
               {attendanceWeekOvertime !== null && (
                 <div className="text-right">
@@ -5960,7 +6006,7 @@ else await fetchOutletReportsByDate(outletEntryDate);
            <div className="bg-[#131316] border border-zinc-800 p-6 max-w-md">
               <div className="mb-5">
                 <label className="block text-[10px] font-mono text-zinc-500 uppercase tracking-widest mb-1">Date</label>
-               <input type="date" value={attendanceDate} onChange={(e) => { setAttendanceDate(e.target.value); const staffRef = (user?.role === "Owner" ? { id: "nilani" } : user) as Staff; if (user) fetchAttendance(staffRef, e.target.value); }} className="w-full bg-black border border-zinc-800 text-white px-3 py-2 focus:outline-none focus:border-yellow-400 transition-colors text-sm" />
+               <input type="date" value={attendanceDate} onChange={(e) => { setAttendanceDate(e.target.value); const staffRef = (user?.role === "Owner" ? { id: "__hr__" } : user) as Staff; if (user) fetchAttendance(staffRef, e.target.value); }} className="w-full bg-black border border-zinc-800 text-white px-3 py-2 focus:outline-none focus:border-yellow-400 transition-colors text-sm" />
                 <p className="text-[11px] font-mono text-yellow-400/80 uppercase tracking-widest mt-1.5">
                   {(() => {
                     const today = new Date().toISOString().split("T")[0];
@@ -5991,7 +6037,7 @@ else await fetchOutletReportsByDate(outletEntryDate);
                   )}
                 </div>
               ) : user?.role === "Owner" ? (
-                <p className="text-sm text-zinc-500">Nilani hasn't filed this date yet.</p>
+                <p className="text-sm text-zinc-500">HR hasn't filed this date yet.</p>
               ) : (
                 <div className="space-y-4">
                   {[{ k: "present", l: "Total Staff Present" }, { k: "absent", l: "Total Absent" }, { k: "late", l: "Total Late" }].map(f => (
@@ -6021,7 +6067,7 @@ else await fetchOutletReportsByDate(outletEntryDate);
 
             <div className="mt-6 border border-zinc-800 p-4 sm:p-5 max-w-2xl">
               <p className="text-sm font-semibold mb-1">Staff Registry</p>
-              <p className="text-[11px] text-zinc-500 mb-4">{user?.role === "Owner" ? "Everyone Nilani has registered, by department." : "Register everyone by department — Production, Sales & Outlet Staff, Housekeeping."}</p>
+              <p className="text-[11px] text-zinc-500 mb-4">{user?.role === "Owner" ? "Everyone HR has registered, by department." : "Register everyone by department — Production, Sales & Outlet Staff, Housekeeping."}</p>
               <div className="space-y-5">
                 {LABOUR_DEPARTMENTS.map((dept) => {
                   const people = kLaborStaff.filter((s) => s.department === dept);
@@ -6185,7 +6231,7 @@ else await fetchOutletReportsByDate(outletEntryDate);
                 </div>
               ) : reports.map((r) => {
                 const staffName = ALL_STAFF.find(s => s.id === r.staff_id)?.name || FORMER_STAFF[r.staff_id] || r.staff_id;
-                const staffFields = REPORT_FIELDS[r.staff_id] || [];
+                const staffFields = fieldsFor(r.staff_id, STAFF_ROLE_BY_ID[r.staff_id]);
                 return (
                   <div key={r.id} className="border-b border-zinc-800 last:border-0">
                     <div className="flex items-center justify-between px-6 py-4 cursor-pointer hover:bg-zinc-900 transition-colors" onClick={() => setSelectedReport(selectedReport?.id === r.id ? null : r)}>
@@ -6827,7 +6873,7 @@ else await fetchOutletReportsByDate(outletEntryDate);
           </div>
         ) : historyReports.map((r) => {
           const staffName = ALL_STAFF.find(s => s.id === r.staff_id)?.name || FORMER_STAFF[r.staff_id] || r.staff_id;
-          const staffFields = REPORT_FIELDS[r.staff_id] || [];
+          const staffFields = fieldsFor(r.staff_id, STAFF_ROLE_BY_ID[r.staff_id]);
           return (
             <div key={r.id} className="border-b border-zinc-800 last:border-0">
               <div className="flex items-center justify-between px-6 py-4 cursor-pointer hover:bg-zinc-900 transition-colors" onClick={() => setSelectedReport(selectedReport?.id === r.id ? null : r)}>
