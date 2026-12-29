@@ -23,6 +23,7 @@ export default function ManageStaffTab() {
   const [rows, setRows] = useState<Row[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [showFormer, setShowFormer] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   // Add form
@@ -70,7 +71,7 @@ export default function ManageStaffTab() {
   const replaceStaff = async (old: Row) => {
     if (!repName.trim()) { setMsg({ ok: false, text: "Type the new person's name." }); return; }
     if (!pinOk(repPin)) { setMsg({ ok: false, text: "PIN must be at least 4 digits (numbers only)." }); return; }
-    if (!confirm(`Replace ${old.name} with ${repName.trim()} as ${old.role}?\n\n${old.name} will be switched off. Their old reports keep their name.`)) return;
+    if (!confirm(`Replace ${old.name} with ${repName.trim()} as ${old.role}?\n\n${old.name} will be removed. Their old reports keep their name.`)) return;
     setBusy(true);
     const { error } = await supabase.from("staff").insert({ id: uniqueId(repName), name: repName.trim(), role: old.role, pin: repPin, active: true });
     if (error) { setBusy(false); setMsg({ ok: false, text: "Failed: " + error.message }); return; }
@@ -86,12 +87,12 @@ export default function ManageStaffTab() {
   };
 
   const setActive = async (r: Row, active: boolean) => {
-    if (!active && !confirm(`Switch off ${r.name}'s login?\n\nThey won't be able to log in. Their old records stay.`)) return;
+    if (!active && !confirm(`Remove ${r.name}?\n\nThey won't be able to log in and will disappear from the app. Their old reports stay, and you can bring them back any time.`)) return;
     setBusy(true);
     const { error } = await supabase.from("staff").update({ active }).eq("id", r.id);
     setBusy(false);
     if (error) { setMsg({ ok: false, text: "Failed: " + error.message }); return; }
-    setMsg({ ok: true, text: `${r.name} switched ${active ? "on" : "off"}.` });
+    setMsg({ ok: true, text: active ? `${r.name} is back and can log in again.` : `${r.name} removed.` });
     load();
   };
 
@@ -102,7 +103,7 @@ export default function ManageStaffTab() {
     <div>
       <div className="mb-6 pb-5 border-b border-zinc-800">
         <h2 className="text-2xl font-black tracking-tight">Manage Staff</h2>
-        <p className="text-[11px] font-mono text-zinc-500 uppercase tracking-widest mt-1">Add, replace or switch off logins — nothing is ever deleted</p>
+        <p className="text-[11px] font-mono text-zinc-500 uppercase tracking-widest mt-1">Add, replace or remove logins</p>
       </div>
 
       {msg && (
@@ -153,7 +154,7 @@ export default function ManageStaffTab() {
                       Replace
                     </button>
                     <button disabled={busy} onClick={() => setActive(r, false)} className={`${btnCls} border-zinc-700 text-zinc-400 hover:border-red-500 hover:text-red-400`}>
-                      Switch off
+                      Remove
                     </button>
                   </div>
                 )}
@@ -181,20 +182,22 @@ export default function ManageStaffTab() {
       {/* Former */}
       {formerRows.length > 0 && (
         <>
-          <p className="text-[11px] font-mono text-zinc-500 uppercase tracking-widest mb-2">Switched off ({formerRows.length})</p>
-          <div className="bg-[#131316] border border-zinc-800 max-w-2xl">
+          <button onClick={() => setShowFormer(!showFormer)} className="text-[11px] font-mono text-zinc-500 uppercase tracking-widest mb-2 hover:text-zinc-300">
+            {showFormer ? "▾ Hide" : "▸ Show"} former staff ({formerRows.length})
+          </button>
+          {showFormer && <div className="bg-[#131316] border border-zinc-800 max-w-2xl">
             {formerRows.map((r) => (
               <div key={r.id} className="flex items-center justify-between px-5 py-3 border-b border-zinc-800 last:border-0">
                 <div>
                   <p className="font-semibold text-sm text-zinc-500">{r.name}</p>
-                  <p className="text-[10px] font-mono text-zinc-700 uppercase tracking-widest">{r.role} · can't log in · history kept</p>
+                  <p className="text-[10px] font-mono text-zinc-700 uppercase tracking-widest">{r.role} · removed · old reports kept</p>
                 </div>
                 <button disabled={busy} onClick={() => setActive(r, true)} className={`${btnCls} border-zinc-800 text-zinc-500 hover:border-green-500 hover:text-green-400`}>
-                  Switch on
+                  Bring back
                 </button>
               </div>
             ))}
-          </div>
+          </div>}
         </>
       )}
     </div>
